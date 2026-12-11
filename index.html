@@ -1,0 +1,800 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>English Academy</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<style>
+*{box-sizing:border-box}
+body{
+font-family:Arial,sans-serif;
+background:#eef2ff;
+color:#1e293b;
+margin:0;
+padding:20px;
+}
+main{
+max-width:750px;
+margin:auto;
+background:white;
+padding:25px;
+border-radius:24px;
+box-shadow:0 10px 35px #00000012;
+}
+h1{color:#4338ca}
+button{
+background:#4f46e5;
+color:white;
+border:0;
+padding:14px 18px;
+border-radius:12px;
+margin:5px;
+font-size:16px;
+cursor:pointer;
+}
+button:disabled{opacity:.5}
+select,input{
+padding:12px;
+border:1px solid #c7d2fe;
+border-radius:10px;
+margin:5px;
+max-width:100%;
+font-size:16px;
+}
+textarea{
+width:100%;
+padding:16px;
+font-size:20px;
+border:2px solid #c7d2fe;
+border-radius:12px;
+margin:15px 0;
+}
+progress{
+width:100%;
+height:18px;
+accent-color:#4f46e5;
+}
+.panel{
+background:#f1f5f9;
+padding:16px;
+border-radius:14px;
+margin:15px 0;
+}
+.stats{
+display:grid;
+grid-template-columns:repeat(3,1fr);
+gap:10px;
+text-align:center;
+}
+.stat{
+background:#eef2ff;
+padding:12px;
+border-radius:12px;
+}
+.stat strong{
+display:block;
+font-size:24px;
+color:#4338ca;
+}
+#feedback{white-space:pre-wrap}
+.correct{color:#15803d}
+.wrong{color:#dc2626}
+small{color:#64748b}
+</style>
+</head>
+
+<body>
+<main>
+
+<h1>English Academy</h1>
+<p>American English • Spelling & Listening</p>
+
+<div class="panel">
+<h3>Import Vocabulary</h3>
+<input type="file" id="pdf" accept=".pdf">
+<button onclick="importPDF()">Import PDF</button>
+<p id="status">Upload your vocabulary PDF.</p>
+
+<details>
+<summary>Or add your own words</summary>
+<textarea id="custom" rows="4"
+placeholder="Enter one word per line"></textarea>
+<button onclick="addWords()">Add Words</button>
+</details>
+</div>
+
+<div class="panel">
+<label>Level</label>
+<select id="level" onchange="updateGroups()">
+<option value="ALL">All Levels</option>
+<option value="A1">A1 Beginner</option>
+<option value="A2">A2 Elementary</option>
+<option value="B1">B1 Intermediate</option>
+<option value="B2">B2 Upper Intermediate</option>
+</select>
+
+<label>Group</label>
+<select id="group"></select>
+
+<button onclick="startSpelling()">Start Spelling</button>
+<button onclick="startListening()">Listening Test</button>
+<button onclick="review()">Review Mistakes</button>
+<button onclick="resume()">Resume Test</button>
+</div>
+
+<div class="stats">
+<div class="stat">
+<strong id="accuracy">0%</strong>
+Accuracy
+</div>
+<div class="stat">
+<strong id="correct">0</strong>
+Correct
+</div>
+<div class="stat">
+<strong id="incorrect">0</strong>
+Incorrect
+</div>
+</div>
+
+<p id="counter">Choose a test to begin.</p>
+<progress id="progress" max="100" value="0"></progress>
+
+<h2 id="question">Ready to practice?</h2>
+
+<button onclick="listen()">🔊 Listen</button>
+
+<select id="speed">
+<option value="0.6">Very Slow</option>
+<option value="0.8">Slow</option>
+<option value="1" selected>Normal</option>
+<option value="1.2">Fast</option>
+</select>
+
+<textarea id="answer" rows="4"
+placeholder="Type what you hear..."
+spellcheck="false"
+autocorrect="off"
+autocomplete="off"
+autocapitalize="off"></textarea>
+
+<button onclick="check()">Check Answer</button>
+<button onclick="next()">Next Question</button>
+<button onclick="skip()">Skip</button>
+
+<div class="panel" id="feedback">
+Your results will appear here.
+</div>
+
+<details>
+<summary>Custom Listening Passage</summary>
+<textarea id="passage" rows="5"
+placeholder="Paste an English passage here"></textarea>
+<button onclick="customListening()">Start Custom Dictation</button>
+</details>
+
+<button onclick="resetProgress()">Reset Progress</button>
+
+<p><small>Your vocabulary and progress are stored in this browser.</small></p>
+
+</main>
+
+<script>
+
+const el=id=>document.getElementById(id);
+
+function readStorage(key,fallback){
+try{
+return JSON.parse(localStorage.getItem(key))||fallback;
+}catch(e){
+return fallback;
+}
+}
+
+let words=readStorage("academyWords",[]);
+let mistakes=readStorage("academyMistakes",[]);
+let items=[];
+let index=0;
+let scores=[];
+let correct=0;
+let incorrect=0;
+let checked=false;
+let mode="spelling";
+
+const passages=[
+"Education provides opportunities for people to develop their knowledge and skills.",
+"Effective communication is essential for successful teamwork.",
+"The organization must identify potential risks before making important decisions.",
+"Technology has changed the way people communicate and access information.",
+"Students can improve their English through consistent practice and regular feedback.",
+"Every company should establish clear policies and evaluate its performance.",
+"Environmental protection requires cooperation between governments and communities.",
+"Before signing an agreement, both parties should carefully review its conditions.",
+"Learning a new language requires patience, motivation, and determination.",
+"Research helps people understand complex problems and develop effective solutions."
+];
+
+function store(key,value){
+try{
+localStorage.setItem(key,JSON.stringify(value));
+}catch(e){
+el("status").textContent="Browser storage is unavailable.";
+}
+}
+
+async function importPDF(){
+
+const file=el("pdf").files[0];
+
+if(!file){
+el("status").textContent="Please select a PDF file.";
+return;
+}
+
+el("status").textContent="Reading PDF...";
+
+try{
+
+if(typeof pdfjsLib==="undefined"){
+throw new Error("PDF library unavailable");
+}
+
+pdfjsLib.GlobalWorkerOptions.workerSrc=
+"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+const data=await file.arrayBuffer();
+
+const pdf=await pdfjsLib.getDocument({data}).promise;
+
+let extracted=[];
+
+for(let p=1;p<=pdf.numPages;p++){
+
+const page=await pdf.getPage(p);
+const content=await page.getTextContent();
+
+let rows=[];
+
+for(const item of content.items){
+if(!item.str.trim())continue;
+
+const x=item.transform[4];
+const y=item.transform[5];
+
+let row=rows.find(r=>Math.abs(r.y-y)<2);
+
+if(!row){
+row={y,parts:[]};
+rows.push(row);
+}
+
+row.parts.push({x,text:item.str,width:item.width});
+}
+
+rows.sort((a,b)=>b.y-a.y);
+
+for(const row of rows){
+
+row.parts.sort((a,b)=>a.x-b.x);
+
+let line="";
+let end=null;
+
+for(const part of row.parts){
+if(end!==null && part.x-end>18){
+line+=" | ";
+}else if(line){
+line+=" ";
+}
+line+=part.text;
+end=part.x+part.width;
+}
+
+const pattern=/(?:^|\s|\|)([A-Za-z][A-Za-z’'\-]*(?:\s+[A-Za-z][A-Za-z’'\-]*){0,3})(?:\d+)?(?:\s*\([^)]*\))?\s*,?\s*(?:(?:modal|auxiliary|indefinite)\s+)?(?:n\.|v\.|adj\.|adv\.|prep\.|pron\.|det\.|conj\.|exclam\.|number|article)[^|]*?\b(A1|A2|B1|B2)\b/g;
+
+for(const section of line.split("|")){
+
+pattern.lastIndex=0;
+
+let match;
+
+while((match=pattern.exec(section))!==null){
+
+let word=match[1].trim();
+
+if(word.length>0 && word.length<45){
+extracted.push({
+word:word,
+level:match[2]
+});
+}
+}
+}
+}
+
+el("status").textContent=
+"Reading page "+p+" of "+pdf.numPages;
+
+}
+
+if(!extracted.length){
+throw new Error("No vocabulary entries detected");
+}
+
+const unique=new Map();
+
+for(const item of extracted){
+unique.set(
+item.word.toLowerCase()+"-"+item.level,
+item
+);
+}
+
+words=[...unique.values()];
+
+words.sort((a,b)=>a.word.localeCompare(b.word));
+
+store("academyWords",words);
+
+el("status").textContent=
+words.length+" vocabulary entries imported.";
+
+updateGroups();
+
+}catch(error){
+
+el("status").textContent=
+"PDF import failed. Check your internet connection or add words manually.";
+
+}
+
+}
+
+function addWords(){
+
+const list=el("custom").value
+.split(/\n|,/)
+.map(w=>w.trim())
+.filter(Boolean);
+
+for(const word of list){
+if(!words.some(w=>w.word.toLowerCase()===word.toLowerCase())){
+words.push({word,level:"CUSTOM"});
+}
+}
+
+store("academyWords",words);
+
+el("status").textContent=
+words.length+" vocabulary entries available.";
+
+updateGroups();
+
+}
+
+function filteredWords(){
+
+const level=el("level").value;
+
+return words.filter(w=>
+level==="ALL"||w.level===level
+);
+
+}
+
+function updateGroups(){
+
+const list=filteredWords();
+const total=Math.ceil(list.length/25);
+
+el("group").innerHTML="";
+
+for(let i=0;i<total;i++){
+
+const option=document.createElement("option");
+
+option.value=i;
+option.textContent=
+"Group "+(i+1)+" ("+
+(i*25+1)+"–"+
+Math.min((i+1)*25,list.length)+")";
+
+el("group").appendChild(option);
+
+}
+
+}
+
+function startSpelling(){
+
+const list=filteredWords();
+
+if(!list.length){
+el("feedback").textContent=
+"Import vocabulary first.";
+return;
+}
+
+const group=Number(el("group").value)||0;
+
+begin(
+list.slice(group*25,group*25+25)
+.map(w=>w.word),
+"spelling"
+);
+
+}
+
+function startListening(){
+begin([...passages],"listening");
+}
+
+function customListening(){
+
+const text=el("passage").value.trim();
+
+if(text){
+begin([text],"listening");
+}
+
+}
+
+function begin(list,testMode){
+
+if(!list.length)return;
+
+speechSynthesis.cancel();
+
+items=list;
+mode=testMode;
+index=0;
+scores=[];
+correct=0;
+incorrect=0;
+checked=false;
+
+show();
+updateStats();
+save();
+
+}
+
+function show(){
+
+checked=false;
+
+el("answer").value="";
+el("answer").disabled=index>=items.length;
+el("feedback").textContent="";
+el("feedback").className="panel";
+
+if(index>=items.length){
+
+el("question").textContent="Test Completed!";
+el("counter").textContent=
+"Completed "+items.length+" questions.";
+el("progress").value=100;
+
+return;
+
+}
+
+el("question").textContent=
+mode==="spelling"
+?"Listen and spell the word"
+:"Listen and write the passage";
+
+el("counter").textContent=
+"Question "+(index+1)+" of "+items.length;
+
+el("progress").value=
+100*index/items.length;
+
+}
+
+function listen(){
+
+if(!items[index])return;
+
+if(!("speechSynthesis" in window)){
+el("feedback").textContent=
+"Speech is not supported by this browser.";
+return;
+}
+
+speechSynthesis.cancel();
+
+const speech=new SpeechSynthesisUtterance(items[index]);
+
+speech.lang="en-US";
+speech.rate=Number(el("speed").value);
+
+const voices=speechSynthesis.getVoices();
+
+const voice=voices.find(v=>
+v.lang==="en-US"
+);
+
+if(voice)speech.voice=voice;
+
+speechSynthesis.speak(speech);
+
+}
+
+function normalize(text){
+
+return text.toLowerCase()
+.replace(/[’]/g,"'")
+.replace(/[^a-z0-9\s'-]/g,"")
+.trim()
+.replace(/\s+/g," ");
+
+}
+
+function distance(a,b){
+
+let previous=Array.from(
+{length:b.length+1},
+(_,i)=>i
+);
+
+for(let i=1;i<=a.length;i++){
+
+let current=[i];
+
+for(let j=1;j<=b.length;j++){
+
+current[j]=Math.min(
+previous[j]+1,
+current[j-1]+1,
+previous[j-1]+
+(a[i-1]===b[j-1]?0:1)
+);
+
+}
+
+previous=current;
+
+}
+
+return previous[b.length];
+
+}
+
+function check(){
+
+if(checked||!items[index])return;
+
+const user=el("answer").value.trim();
+
+if(!user){
+el("feedback").textContent="Enter your answer first.";
+return;
+}
+
+grade(user);
+
+}
+
+function grade(user){
+
+const target=items[index];
+
+const a=normalize(user);
+const b=normalize(target);
+
+const x=mode==="spelling"
+?a.split("")
+:(a?a.split(" "):[]);
+
+const y=mode==="spelling"
+?b.split("")
+:b.split(" ");
+
+const score=Math.max(
+0,
+Math.round(100*(1-distance(x,y)/Math.max(1,y.length)))
+);
+
+scores.push(score);
+
+if(score===100){
+
+correct++;
+
+el("feedback").className="panel correct";
+
+mistakes=mistakes.filter(m=>
+m.text!==target||m.mode!==mode
+);
+
+}else{
+
+incorrect++;
+
+el("feedback").className="panel wrong";
+
+if(!mistakes.some(m=>m.text===target&&m.mode===mode)){
+mistakes.push({text:target,mode});
+}
+
+}
+
+checked=true;
+
+el("feedback").textContent=
+(score===100?"Correct!":"Keep practicing!")+
+"\n\nAccuracy: "+score+"%"+
+"\n\nYour answer:\n"+(user||"(Skipped)")+
+"\n\nCorrect answer:\n"+target;
+
+el("progress").value=
+100*(index+1)/items.length;
+
+store("academyMistakes",mistakes);
+
+updateStats();
+save();
+
+}
+
+function next(){
+
+if(!checked||index>=items.length)return;
+
+index++;
+
+show();
+save();
+
+}
+
+function skip(){
+
+if(!items[index])return;
+
+if(!checked)grade("");
+
+next();
+
+}
+
+function updateStats(){
+
+const average=scores.length
+?Math.round(
+scores.reduce((a,b)=>a+b,0)/scores.length
+):0;
+
+el("accuracy").textContent=average+"%";
+el("correct").textContent=correct;
+el("incorrect").textContent=incorrect;
+
+}
+
+function review(){
+
+if(!mistakes.length){
+
+el("feedback").textContent=
+"No mistakes to review.";
+
+return;
+
+}
+
+const selected=mistakes.filter(m=>m.mode===mode);
+
+if(!selected.length){
+
+const other=mistakes[0].mode;
+
+begin(
+mistakes.filter(m=>m.mode===other).map(m=>m.text),
+other
+);
+
+return;
+
+}
+
+begin(selected.map(m=>m.text),mode);
+
+}
+
+function save(){
+
+store("academyProgress",{
+items,index,scores,correct,incorrect,mode,
+checked,answer:el("answer").value,
+feedback:el("feedback").textContent
+});
+
+}
+
+function resume(){
+
+const saved=readStorage("academyProgress",null);
+
+if(!saved||!saved.items.length){
+
+el("feedback").textContent=
+"No saved test available.";
+
+return;
+
+}
+
+items=saved.items;
+index=saved.index;
+scores=saved.scores;
+correct=saved.correct;
+incorrect=saved.incorrect;
+mode=saved.mode;
+
+show();
+updateStats();
+
+if(saved.checked && index<items.length){
+
+checked=true;
+el("answer").value=saved.answer;
+el("feedback").textContent=saved.feedback;
+el("progress").value=100*(index+1)/items.length;
+
+}
+
+}
+
+function resetProgress(){
+
+if(!confirm("Reset all test progress and mistakes?"))return;
+
+localStorage.removeItem("academyProgress");
+localStorage.removeItem("academyMistakes");
+
+mistakes=[];
+items=[];
+scores=[];
+index=0;
+correct=0;
+incorrect=0;
+checked=false;
+
+updateStats();
+
+el("counter").textContent="Choose a test to begin.";
+el("question").textContent="Ready to practice?";
+el("progress").value=0;
+el("answer").value="";
+el("feedback").textContent="Progress reset.";
+
+}
+
+el("answer").addEventListener("keydown",event=>{
+
+if(event.key==="Enter"&&mode==="spelling"){
+
+event.preventDefault();
+
+if(checked)next();
+else check();
+
+}
+
+});
+
+updateGroups();
+
+if(words.length){
+el("status").textContent=
+words.length+" saved vocabulary entries.";
+}
+
+</script>
+</body>
+</html>
